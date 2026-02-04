@@ -1818,15 +1818,69 @@ cleanup:
  *   =
  */
 
-static css_error
-css__parse_calc_sum(css_language *c,
+/* Forward declarations for calc helpers (int32_t ctx matches parserutils API). */
+static css_error css__parse_calc_product(css_language *c,
 		enum css_properties_e property,
-		const parserutils_vector *vector, int *ctx,
+		const parserutils_vector *vector, int32_t *ctx,
 		parserutils_buffer *result);
+
+static css_error css__parse_calc_sum(css_language *c,
+		enum css_properties_e property,
+		const parserutils_vector *vector, int32_t *ctx,
+		parserutils_buffer *result);
+
+static css_error css__parse_calc_sum(css_language *c,
+		enum css_properties_e property,
+		const parserutils_vector *vector, int32_t *ctx,
+		parserutils_buffer *result)
+{
+	css_error error = CSS_OK;
+	const css_token *token;
+	css_code_t operator;
+
+	/* First parse a product */
+	error = css__parse_calc_product(c, property, vector, ctx, result);
+	if (error != CSS_OK) {
+		return error;
+	}
+
+	do {
+		/* What is our next token? */
+		token = parserutils_vector_peek(vector, *ctx);
+		if (token == NULL) {
+			error = CSS_INVALID;
+			break;
+		} else if (tokenIsChar(token, ')'))
+			break;
+		else if (tokenIsChar(token, '+'))
+			operator = CALC_ADD;
+		else if (tokenIsChar(token, '-'))
+			operator = CALC_SUBTRACT;
+		else {
+			error = CSS_INVALID;
+			break;
+		}
+		/* Consume that + or - now */
+		parserutils_vector_iterate(vector, ctx);
+		consumeWhitespace(vector, ctx);
+
+		/* parse another product */
+		error = css__parse_calc_product(c, property, vector, ctx, result);
+		if (error != CSS_OK)
+			break;
+
+		/* emit the addition/subtraction operator */
+		error = css_error_from_parserutils_error(
+			parserutils_buffer_append(result, (const uint8_t *)&operator, sizeof(operator))
+		);
+	} while (1);
+	/* We've fallen off, either we had an error or we're left with ')' */
+	return error;
+}
 
 static css_error
 css__parse_calc_number(
-		const parserutils_vector *vector, int *ctx,
+		const parserutils_vector *vector, int32_t *ctx,
 		parserutils_buffer *result)
 {
 	const css_token *token;
@@ -1858,11 +1912,11 @@ css__parse_calc_number(
 static css_error
 css__parse_calc_value(css_language *c,
 		enum css_properties_e property,
-		const parserutils_vector *vector, int *ctx,
+		const parserutils_vector *vector, int32_t *ctx,
 		parserutils_buffer *result)
 {
 	css_error error;
-	int orig_ctx = *ctx;
+	int32_t orig_ctx = *ctx;
 	const css_token *token;
 
 	/* On entry, we are already pointing at the value to parse, so peek it */
@@ -1935,7 +1989,7 @@ css__parse_calc_value(css_language *c,
 static css_error
 css__parse_calc_product(css_language *c,
 		enum css_properties_e property,
-		const parserutils_vector *vector, int *ctx,
+		const parserutils_vector *vector, int32_t *ctx,
 		parserutils_buffer *result)
 {
 	css_error error = CSS_OK;
@@ -1991,65 +2045,14 @@ css__parse_calc_product(css_language *c,
 	return error;
 }
 
-
-css_error
-css__parse_calc_sum(css_language *c,
-		enum css_properties_e property,
-		const parserutils_vector *vector, int *ctx,
-		parserutils_buffer *result)
-{
-	css_error error = CSS_OK;
-	const css_token *token;
-	css_code_t operator;
-
-	/* First parse a product */
-	error = css__parse_calc_product(c, property, vector, ctx, result);
-	if (error != CSS_OK) {
-		return error;
-	}
-
-	do {
-		/* What is our next token? */
-		token = parserutils_vector_peek(vector, *ctx);
-		if (token == NULL) {
-			error = CSS_INVALID;
-			break;
-		} else if (tokenIsChar(token, ')'))
-			break;
-		else if (tokenIsChar(token, '+'))
-			operator = CALC_ADD;
-		else if (tokenIsChar(token, '-'))
-			operator = CALC_SUBTRACT;
-		else {
-			error = CSS_INVALID;
-			break;
-		}
-		/* Consume that + or - now */
-		parserutils_vector_iterate(vector, ctx);
-		consumeWhitespace(vector, ctx);
-
-		/* parse another product */
-		error = css__parse_calc_product(c, property, vector, ctx, result);
-		if (error != CSS_OK)
-			break;
-
-		/* emit the addition/subtraction operator */
-		error = css_error_from_parserutils_error(
-			parserutils_buffer_append(result, (const uint8_t *)&operator, sizeof(operator))
-		);
-	} while (1);
-	/* We've fallen off, either we had an error or we're left with ')' */
-	return error;
-}
-
 /* Documented in utils.h */
 css_error css__parse_calc(css_language *c,
-		const parserutils_vector *vector, int *ctx,
+		const parserutils_vector *vector, int32_t *ctx,
 		css_style *result,
 		css_code_t OPV,
 		uint32_t unit)
 {
-	int orig_ctx = *ctx;
+	int32_t orig_ctx = *ctx;
 	const css_token *token;
 	css_error error = CSS_OK;
 	css_style *calc_style = NULL;
